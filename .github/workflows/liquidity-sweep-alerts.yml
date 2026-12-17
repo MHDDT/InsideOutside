@@ -1,0 +1,71 @@
+name: Liquidity sweep alerts
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_telegram:
+        description: "Send a separate Telegram test message after the scan"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liquidity-sweep-alerts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore deduplication state
+        uses: actions/cache/restore@v4
+        with:
+          path: runtime/monitor-state.json
+          key: liquidity-sweep-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: liquidity-sweep-state-
+
+      - name: Scan completed candles
+        run: >-
+          python -m alert_monitor scan
+          --alerts-file "$RUNNER_TEMP/liquidity-sweep-alerts.json"
+          --state-file runtime/monitor-state.json
+        env:
+          OANDA_ACCESS_TOKEN: ${{ secrets.OANDA_ACCESS_TOKEN }}
+          OANDA_ENV: ${{ vars.OANDA_ENV || 'practice' }}
+          CONTEXT_LOOKBACK: ${{ vars.CONTEXT_LOOKBACK || '3' }}
+
+      - name: Save deduplication state before notifying
+        if: always() && hashFiles('runtime/monitor-state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: runtime/monitor-state.json
+          key: liquidity-sweep-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Send market alerts
+        run: >-
+          python -m alert_monitor notify
+          --alerts-file "$RUNNER_TEMP/liquidity-sweep-alerts.json"
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Send optional Telegram test message
+        if: github.event_name == 'workflow_dispatch' && inputs.test_telegram
+        run: python -m alert_monitor notify-test
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
