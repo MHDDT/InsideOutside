@@ -12,6 +12,7 @@ from alert_monitor.cli import scan
 from alert_monitor.markets import Instrument
 from alert_monitor.providers import (
     BinanceCandleSource,
+    BiquoteCandleSource,
     OandaCandleSource,
     ProviderRateLimitError,
 )
@@ -196,6 +197,48 @@ class ClosedCandleProviderTests(unittest.TestCase):
 
         self.assertEqual(sleeps, [0.5])
 
+    def test_biquote_skips_open_bar_and_returns_oldest_first(self) -> None:
+        now = datetime(2026, 1, 1, 0, 12, tzinfo=timezone.utc)
+        bars = [  # biquote lists the newest bar first
+            {"openTime": "2026-01-01T00:10:00Z", "open": 1.15, "high": 1.3,
+             "low": 1.1, "close": 1.25, "isOpen": True},
+            {"openTime": "2026-01-01T00:05:00Z", "open": 1.1, "high": 1.2,
+             "low": 1.05, "close": 1.15, "isOpen": False},
+            {"openTime": "2026-01-01T00:00:00Z", "open": 1.0, "high": 1.12,
+             "low": 0.99, "close": 1.1, "isOpen": False},
+        ]
+        seen: list[str] = []
+
+        def opener(request, **_kwargs):
+            seen.append(request.full_url)
+            return self.Response({"symbol": "EURUSD", "interval": "5m", "bars": bars})
+
+        source = BiquoteCandleSource(opener=opener, now=lambda: now)
+
+        candles = source.fetch_candles(Instrument("EUR/USD", "EURUSD", "biquote"), "5m", 500)
+
+        self.assertEqual([c.close for c in candles], [Decimal("1.1"), Decimal("1.15")])
+        self.assertEqual(
+            candles[1].close_time, datetime(2026, 1, 1, 0, 10, tzinfo=timezone.utc)
+        )
+        self.assertIn("/api/EURUSD/ohlc?", seen[0])
+        self.assertIn("interval=5m", seen[0])
+        self.assertIn("limit=288", seen[0])  # capped to biquote's 5m window
+
+    def test_biquote_never_returns_unfinished_bar_even_if_flag_is_missing(self) -> None:
+        now = datetime(2026, 1, 1, 0, 7, tzinfo=timezone.utc)
+        bars = [
+            {"openTime": "2026-01-01T00:05:00Z", "open": 1, "high": 2, "low": 1, "close": 2},
+        ]
+        source = BiquoteCandleSource(
+            opener=lambda *_a, **_k: self.Response({"bars": bars}),
+            now=lambda: now,
+        )
+
+        candles = source.fetch_candles(Instrument("EUR/USD", "EURUSD", "biquote"), "5m", 5)
+
+        self.assertEqual(candles, [])
+
     def test_binance_ignores_current_unclosed_kline(self) -> None:
         now = datetime(2026, 1, 1, 0, 9, 30, tzinfo=timezone.utc)
         rows = [
@@ -265,21 +308,19 @@ class DeduplicationTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             state_path = Path(directory) / "monitor-state.json"
             alerts_path = Path(directory) / "alerts.json"
-            oanda = FixtureSource()
+            biquote = FixtureSource()
             binance = FixtureSource(rate_limit_first=True)
 
             scan(
                 alerts_path,
                 state_path,
                 3,
-                "fixture-token",
-                "practice",
-                oanda_source=oanda,
+                biquote_source=biquote,
                 binance_source=binance,
             )
             saved_state = MonitorState.load(state_path)
 
-        self.assertEqual(oanda.calls, 9 * 4)
+        self.assertEqual(biquote.calls, 9 * 4)
         self.assertEqual(binance.calls, 1)
         self.assertIn("binance", saved_state.cooldown_until)
 
