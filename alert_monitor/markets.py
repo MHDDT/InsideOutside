@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-SourceName = Literal["oanda", "binance"]
+SourceName = Literal["biquote", "binance"]
 
 
 @dataclass(frozen=True)
@@ -18,15 +18,15 @@ TIMEFRAMES = ("5m", "15m", "30m", "4h")
 HISTORY_CANDLES = 200
 
 INSTRUMENTS = (
-    Instrument("EUR/USD", "EUR_USD", "oanda"),
-    Instrument("USD/JPY", "USD_JPY", "oanda"),
-    Instrument("GBP/USD", "GBP_USD", "oanda"),
-    Instrument("USD/CHF", "USD_CHF", "oanda"),
-    Instrument("USD/CAD", "USD_CAD", "oanda"),
-    Instrument("AUD/USD", "AUD_USD", "oanda"),
-    Instrument("NZD/USD", "NZD_USD", "oanda"),
-    Instrument("XAU/USD (OANDA)", "XAU_USD", "oanda"),
-    Instrument("XAG/USD (OANDA)", "XAG_USD", "oanda"),
+    Instrument("EUR/USD", "EURUSD", "biquote"),
+    Instrument("USD/JPY", "USDJPY", "biquote"),
+    Instrument("GBP/USD", "GBPUSD", "biquote"),
+    Instrument("USD/CHF", "USDCHF", "biquote"),
+    Instrument("USD/CAD", "USDCAD", "biquote"),
+    Instrument("AUD/USD", "AUDUSD", "biquote"),
+    Instrument("NZD/USD", "NZDUSD", "biquote"),
+    Instrument("XAU/USD (biquote)", "XAUUSD", "biquote"),
+    Instrument("XAG/USD (biquote)", "XAGUSD", "biquote"),
     Instrument("BTC/USDT spot", "BTCUSDT", "binance"),
     Instrument("ETH/USDT spot", "ETHUSDT", "binance"),
     Instrument("BNB/USDT spot", "BNBUSDT", "binance"),
