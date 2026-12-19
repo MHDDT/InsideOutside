@@ -44,8 +44,6 @@ jobs:
           --alerts-file "$RUNNER_TEMP/liquidity-sweep-alerts.json"
           --state-file runtime/monitor-state.json
         env:
-          OANDA_ACCESS_TOKEN: ${{ secrets.OANDA_ACCESS_TOKEN }}
-          OANDA_ENV: ${{ vars.OANDA_ENV || 'practice' }}
           CONTEXT_LOOKBACK: ${{ vars.CONTEXT_LOOKBACK || '3' }}
 
       - name: Save deduplication state before notifying
