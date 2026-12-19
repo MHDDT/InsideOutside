@@ -15,8 +15,8 @@ from .core import Signal, format_signal, parse_datetime, scan_new_signals, utc_n
 from .markets import HISTORY_CANDLES, INSTRUMENTS, TIMEFRAMES
 from .providers import (
     BinanceCandleSource,
+    BiquoteCandleSource,
     CandleSource,
-    OandaCandleSource,
     ProviderError,
     ProviderRateLimitError,
 )
@@ -27,16 +27,14 @@ def scan(
     alerts_path: Path,
     state_path: Path,
     context_lookback: int,
-    oanda_token: str,
-    oanda_environment: str,
-    oanda_source: CandleSource | None = None,
+    biquote_source: CandleSource | None = None,
     binance_source: CandleSource | None = None,
 ) -> list[Signal]:
     if context_lookback < 0 or context_lookback == 1 or context_lookback > 20:
         raise ValueError("context_lookback must be 0 or 2–20")
-    oanda = oanda_source or OandaCandleSource(oanda_token, oanda_environment)
+    biquote = biquote_source or BiquoteCandleSource()
     binance = binance_source or BinanceCandleSource()
-    sources: dict[str, CandleSource] = {"oanda": oanda, "binance": binance}
+    sources: dict[str, CandleSource] = {"biquote": biquote, "binance": binance}
     state = MonitorState.load(state_path)
     state.prune()
     new_signals: list[Signal] = []
@@ -258,15 +256,10 @@ def main() -> int:
 
     try:
         if args.command == "scan":
-            token = os.getenv("OANDA_ACCESS_TOKEN", "")
-            if not token:
-                raise ValueError("Set the OANDA_ACCESS_TOKEN environment variable")
             scan(
                 alerts_path=args.alerts_file,
                 state_path=args.state_file,
                 context_lookback=args.context_lookback,
-                oanda_token=token,
-                oanda_environment=os.getenv("OANDA_ENV", "practice"),
             )
         elif args.command == "notify":
             notify(
