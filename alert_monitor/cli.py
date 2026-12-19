@@ -197,6 +197,12 @@ def send_telegram_message(
         raise RuntimeError("Telegram did not accept the notification")
 
 
+def _run_line() -> str:
+    """GitHub Actions run number line, or empty text when run elsewhere."""
+    number = os.getenv("GITHUB_RUN_NUMBER", "").strip()
+    return f"\nRun: #{number}" if number else ""
+
+
 def notify(alerts_path: Path, bot_token: str, chat_id: str) -> None:
     alerts = _load_alerts(alerts_path)
     if not alerts:
@@ -205,7 +211,9 @@ def notify(alerts_path: Path, bot_token: str, chat_id: str) -> None:
     for alert in alerts:
         source = str(alert.get("source", "market data"))
         send_telegram_message(
-            format_signal(_signal_from_alert(alert), source), bot_token, chat_id
+            format_signal(_signal_from_alert(alert), source) + _run_line(),
+            bot_token,
+            chat_id,
         )
     print(f"Sent {len(alerts)} Telegram notification(s).")
 
@@ -213,7 +221,7 @@ def notify(alerts_path: Path, bot_token: str, chat_id: str) -> None:
 def notify_test(bot_token: str, chat_id: str) -> None:
     send_telegram_message(
         "Liquidity-sweep monitor test message. Telegram delivery is configured; "
-        "this is not a market signal.",
+        "this is not a market signal." + _run_line(),
         bot_token,
         chat_id,
     )
