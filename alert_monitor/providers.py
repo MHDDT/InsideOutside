@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Callable, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from .core import Candle, timeframe_delta
@@ -143,6 +143,76 @@ class OandaCandleSource:
                     close=_decimal(mid.get("c"), "close"),
                 )
             )
+        return candles
+
+
+class BiquoteCandleSource:
+    """Free, keyless candles from biquote.io (MetaTrader 5 feed, mid prices).
+
+    Quotes are indicative, not exchange-official. Each interval only keeps a
+    rolling window of recent bars, so ``limit`` is capped to that window.
+    """
+
+    _INTERVALS = {"5m": "5m", "15m": "15m", "30m": "30m", "4h": "4h"}
+    _MAX_BARS = {"5m": 288, "15m": 192, "30m": 192, "4h": 180}
+
+    def __init__(
+        self,
+        opener: Callable[..., object] = urlopen,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._opener = opener
+        self._now = now or (lambda: datetime.now(timezone.utc))
+
+    def fetch_candles(
+        self, instrument: Instrument, timeframe: str, limit: int
+    ) -> list[Candle]:
+        interval = self._INTERVALS.get(timeframe)
+        if interval is None:
+            raise ValueError(f"Unsupported biquote timeframe: {timeframe}")
+        query = urlencode(
+            {"interval": interval, "limit": min(limit, self._MAX_BARS[timeframe])}
+        )
+        request = Request(
+            f"https://biquote.io/api/{quote(instrument.provider_symbol, safe='')}/ohlc?{query}",
+            headers={"Accept": "application/json", "User-Agent": "alert-monitor/1.0"},
+        )
+        payload = _request_json(request, self._opener, "biquote")
+        bars = payload.get("bars") if isinstance(payload, dict) else None
+        if not isinstance(bars, list):
+            raise ProviderError(f"biquote returned no bar list for {instrument.display}")
+        duration = timeframe_delta(timeframe)
+        now = self._now().astimezone(timezone.utc)
+        candles: list[Candle] = []
+        for row in bars:
+            if not isinstance(row, dict):
+                raise ProviderError(
+                    f"biquote returned an invalid bar for {instrument.display}"
+                )
+            if row.get("isOpen"):
+                continue  # still forming
+            try:
+                start = datetime.fromisoformat(str(row["openTime"]).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    raise ValueError("timestamp has no timezone")
+                start = start.astimezone(timezone.utc)
+            except (KeyError, ValueError) as exc:
+                raise ProviderError(
+                    f"biquote returned an invalid bar time for {instrument.display}"
+                ) from exc
+            if start + duration > now:
+                continue  # safety net: never alert on an unfinished candle
+            candles.append(
+                Candle(
+                    start_time=start,
+                    close_time=start + duration,
+                    open=_decimal(row.get("open"), "open"),
+                    high=_decimal(row.get("high"), "high"),
+                    low=_decimal(row.get("low"), "low"),
+                    close=_decimal(row.get("close"), "close"),
+                )
+            )
+        candles.sort(key=lambda item: item.start_time)  # biquote lists newest first
         return candles
 
 
