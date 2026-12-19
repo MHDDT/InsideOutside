@@ -206,7 +206,12 @@ def _run_line() -> str:
 def notify(alerts_path: Path, bot_token: str, chat_id: str) -> None:
     alerts = _load_alerts(alerts_path)
     if not alerts:
-        print("No new signals to send.")
+        send_telegram_message(
+            "Liquidity-sweep scan finished: nothing found." + _run_line(),
+            bot_token,
+            chat_id,
+        )
+        print("No new signals; sent a 'nothing found' message.")
         return
     for alert in alerts:
         source = str(alert.get("source", "market data"))
